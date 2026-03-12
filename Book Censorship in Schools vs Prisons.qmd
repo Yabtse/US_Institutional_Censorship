@@ -1,0 +1,183 @@
+---
+title: "Book Censorship in U.S Schools vs U.S Prisons"
+author: "Hajia Ibrahim, Yabtse Amente"
+date: March 5,2026
+format:
+  html:
+    embed-resources: true
+editor: visual
+---
+
+## Introduction
+
+Book censorship is an ongoing issue in the United States, and it occurs in both schools and prisons for different reasons. Schools may remove books if parents or communities believe the content is inappropriate for students, while prisons often restrict materials because of security concerns or institutional rules. According to the National Education Association, book bans in schools have become increasingly common in recent years, which has led to growing debates among educators, parents, and policymakers.
+
+which raises questions
+
+**How does the number of banned books compare between U.S. schools and U.S. prisons?**
+
+**Which States have the most bans and does the pattern differ between schools and prisons?**
+
+**Which titles are banned most frequently?**
+
+Looking at these questions helps us better understand how access to reading materials is restricted in different environments
+
+**data we will be using**
+
+1.  [prison](https://s3.amazonaws.com/tmp-gfx-public-data/banned-books20220819/banned_book_data_combined_lists.csv?a)
+
+2.  [school](https://pen.org/book-bans/pen-america-index-of-school-book-bans-2024-2025/)
+
+**Ethical Considerations:** This data raises concerns around fairness and non-discrimination, as incarcerated individuals are a marginalized group with already severely restricted access to information. Both sources are publicly available and well-documented, supporting transparency.
+
+**Limitations:** The prison dataset relies on public records requests, so states that did not respond are absent, potentially underrepresenting censorship in those states. The school dataset depends on advocacy monitoring, which may favor high-profile cases. Additionally, the two datasets record state information differently (abbreviations vs. full names) and cover different time periods, which may affect comparisons.
+
+### Data Context
+
+**Dataset 1: The Marshall Project — Banned Books in Prisons**
+
+The first dataset is provided by [The Marshall Project](https://www.themarshallproject.org/2022/12/21/prison-banned-books-list-find-your-state), a nonprofit investigative news organization focused on the U.S. criminal justice system. This dataset records books that have been officially banned from prison libraries and incoming mail, where each row represents a single banned publication including its title, author, state, date, and in some cases the reason for the ban. The data was collected through public records requests submitted to departments of corrections across the United States, spanning 19 states with bans recorded from as far back as 1815 through 2022, totaling 55,278 entries. A key benefit of this sample is that it is drawn from official government documents, making it highly reliable; however, a significant shortcoming is that only states which responded to public records requests are represented, meaning censorship in non-responding states is entirely absent from the data.
+
+**Data Issues** The author column is missing in approximately 57% of rows, and the reason column is missing in roughly 45% of rows. The date column is missing for about 15% of entries, and the year range spans from 1815 to 2022, suggesting some data entry errors in the older records.
+
+**Dataset 2: PEN America — Banned Books in Schools** The second dataset is provided by [PEN America](https://pen.org/book-bans/pen-america-index-of-school-book-bans-2024-2025/), a nonprofit organization dedicated to defending free expression in the United States. This dataset records books that have been banned or challenged in U.S. school districts and public libraries, where each row represents a single ban instance including the book title, author, state, school district, date of the challenge or removal, and the ban status. The data was collected by PEN America researchers monitoring school board decisions and district policies across 22 states, covering bans from 2021 onward with 6,719 total entries. A benefit of this sample is that it is notably clean with no missing values in key columns; however, a shortcoming is that it relies on media reports and advocacy monitoring, which may favor high-profile cases in larger districts and underrepresent bans in smaller or less visible communities.
+
+**Data Issues** The State column uses full state names (e.g., "Florida") while the prison dataset uses two-letter abbreviations (e.g., "FL"), requiring standardization before joining. Additionally, one entry listed "Nation" as a state, and the date column is stored as a character string in "Month YYYY" format rather than a proper date object.
+
+## Loading Libraries & Data Sets
+
+```{r}
+library(tidyverse)
+# Load data set 1 
+
+prisons <- read.csv("Prison.csv")
+
+# Load data set 2 
+
+schools <- read.csv("Grid view.csv")
+
+```
+
+```{r}
+# glimpse data set 1
+
+glimpse(prisons)
+```
+
+```{r}
+# glimpse data set 2 
+
+glimpse(schools)
+```
+
+## Standardize the Data
+
+```{r}
+
+prisons_clean <- prisons %>% rename(State = state_arc) %>%
+  mutate(State = toupper(State)) %>% mutate(source = "Prisons")
+```
+
+```{r}
+schools_clean <- schools %>% filter(State != "Nation") %>% mutate(State = state.abb[match(State, state.name)]) %>% rename(publication = Title, author = Author) %>% 
+  mutate(source = "School")
+```
+
+```{r}
+combined_df <- bind_rows(schools_clean, prisons_clean)
+```
+
+```{r}
+# filter to 2021 - 2025 
+
+prisons_recent <- prisons_clean %>% filter(!is.na(year), year >= 2021, year <= 2025)
+
+
+schools_recent <- schools_clean %>% mutate(year = as.integer(str_extract(Date.of.Challenge.Removal, "\\d{4}"))) %>% filter(!is.na(year), year >= 2021, year <= 2025)
+```
+
+```{r}
+combined_df_recent <- bind_rows(schools_recent, prisons_recent)
+```
+
+## Question 1: How many books are banned in schools vs prisons?
+
+To compare censorship between institutions, we grouped the combined dataset by source and counted the number of banned books in each category. This allowed us to see whether censorship appears more frequently in one type of institution.
+
+```{r}
+ban_counts <- combined_df %>% group_by(source) %>% summarize(total_bans = n())
+
+
+ggplot(ban_counts, aes(x = source, y = total_bans, fill = source)) +
+  geom_col() +
+  labs(title = "Total Book Bans: Schools vs Prisons", 
+       x = "Institution",
+       y = "Number of Banned Books") + theme_minimal()
+```
+
+Observation
+
+The graph shows that prisons have many more banned books than schools in our dataset. The prison dataset includes over 55,000 banned books, while the school dataset has about 6,700. This suggests that prisons may restrict reading materials more heavily than schools, although the difference could also be due to how the two datasets were collected and reported.
+
+## Question 2: Which states ban the most books?
+
+To examine geographic patterns in censorship, we grouped the dataset by state and counted the number of banned books in each location. We then sorted the results and selected the ten states with the highest counts.
+
+```{r}
+prisons_recent_summary <- prisons_recent %>%
+  group_by(State) %>%
+  summarize(prison_ban_count = n())
+
+schools_recent_summary <- schools_recent %>%
+  group_by(State) %>%
+  summarize(schools_ban_count = n())
+
+# Join datasets
+combined_recent <- prisons_recent_summary %>%
+  left_join(schools_recent_summary, by = "State") %>%
+  mutate(schools_ban_count = replace_na(schools_ban_count, 0))
+
+
+combined_recent %>% pivot_longer(cols = c(prison_ban_count, schools_ban_count), 
+                                    names_to = "ban_type", 
+                                    values_to = "ban_count") %>% 
+  ggplot(aes(x = State, y = ban_count, fill = ban_type)) + geom_col(position = "dodge") + labs(title = "book Ban Counts by State (2021-2025): Prisons vs. Schools",
+                x = "State", 
+                y = "Numbe of Bans",
+                fill = "ban_count") + theme_minimal()
+```
+
+Observation
+
+The graph shows that a small number of states account for most of the bans in the dataset. Florida has the highest number of banned books, followed by Texas and Missouri.
+
+## Question 3: Which books are banned most frequently?
+
+To identify which books are banned most frequently, we grouped the dataset by publication title and counted how many times each title appears. We then sorted the results and selected the fifth teen titles with the highest number of bans.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+top_books <- combined_df_recent %>% filter(!is.na(publication)) %>% group_by(publication) %>% summarize(total_bans = n()) %>% arrange(desc(total_bans)) %>% head(15)
+  
+ggplot(top_books, aes(x = reorder(publication, total_bans), y = total_bans)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Top 15 Most Frequently Banned Books (2021-2025)",
+    x = "Book Title",
+    y = "Number of Bans"
+  ) +
+  theme_minimal() + theme(axis.text.y = element_text(face = "bold" ))
+
+```
+
+Observation
+
+The chart shows the 15 most frequently banned books in U.S. schools and prisons between 2021 and 2025. Clockwork Orange appears at the top of the list with the most bans, followed closely by Sold and Breathless (JN). Notably, many of the most frequently banned titles are works of young adult fiction, such as A Court of Mist and Fury, The Perks of Being a Wallflower, and Crank, suggesting that books dealing with mature themes targeted at younger audiences are particularly likely to face censorship. The relatively small difference in ban counts across the top 15 titles indicates that bans are fairly evenly distributed among these books rather than being concentrated on just one or two titles.
+
+Conclusion
+
+This project examined patterns of book censorship in U.S. schools and prisons using two publicly available datasets from The Marshall Project and PEN America. Across three questions, the analysis revealed several key findings. First, prisons have significantly more banned books than schools, with over 55,000 prison bans compared to roughly 6,700 school bans, suggesting that incarcerated individuals face far stricter restrictions on reading materials. Second, when looking at the 2021-2025 period, a small number of states account for the majority of bans in both contexts, with Florida and Texas consistently appearing at the top across both schools and prisons, indicating that geography plays a significant role in censorship patterns. Third, the most frequently banned titles in recent years are predominantly works of young adult fiction dealing with mature themes, which points to a broader cultural debate around what content is considered appropriate for different audiences.
+
+There are some limitations to this analysis worth acknowledging. The two datasets record information differently and cover different time periods, which required careful standardization before comparison. Additionally, the prison dataset relies on public records requests meaning states that did not respond are absent, and the school dataset depends on advocacy monitoring which may favor high profile cases. Future research could explore the specific reasons behind individual bans or examine how censorship trends evolve over time across different political climates.
